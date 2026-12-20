@@ -1,12 +1,21 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import BotTile from '@/components/BotTile.vue'
 import { EXPRESSIONS } from '@/bot/expressions'
-import { COLORS, SHAPES } from '@/bot/skins'
+import { COLORS, DEFAULT_SHAPE, SHAPE_BY_ID, SHAPES } from '@/bot/skins'
 import { t } from '@/i18n'
 
 const shape = defineModel<string>('shape', { required: true })
 const color = defineModel<string>('color', { required: true })
 const expression = defineModel<string>('expression', { required: true })
+
+/**
+ * Les symboles vectoriels purs (Grok Build, Grok) ne portent pas d'yeux : les
+ * vignettes d'expression s'affichent donc sur la forme par defaut pour rester
+ * lisibles au lieu de repeter seize fois la meme icone identique.
+ */
+const estSymbole = computed(() => Boolean(SHAPE_BY_ID.get(shape.value)?.mark))
+const formeExpression = computed(() => (estSymbole.value ? DEFAULT_SHAPE : shape.value))
 
 /**
  * Les vignettes sont figees a la meme date que la pose de repos : elles montrent
@@ -33,13 +42,16 @@ const PREVIEW_AT = 1
     </div>
 
     <h2 class="mt-5 text-sm font-semibold">{{ t('panel.expression') }}</h2>
-    <div class="mt-2 grid grid-cols-4 gap-1.5">
+    <p v-if="estSymbole" class="mt-1 text-xs text-[var(--muted)]">
+      {{ t('panel.expressionHint') }}
+    </p>
+    <div class="mt-2 grid grid-cols-4 gap-1.5" :class="estSymbole && 'opacity-55'">
       <BotTile
         v-for="e in EXPRESSIONS"
         :key="e.id"
         :label="t(`expressions.${e.id}`)"
         :selected="e.id === expression"
-        :shape="shape"
+        :shape="formeExpression"
         :color="color"
         :expression="e.id"
         :frozen-at="PREVIEW_AT"

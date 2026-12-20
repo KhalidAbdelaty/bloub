@@ -156,4 +156,24 @@ describe('lecteur hors ecran', () => {
       }
     }
   })
+
+  it('rend les symboles Grok Build et Grok sans yeux au repos et avec animations', async () => {
+    const blocs = [
+      { state: 'idle' as const, duration: 2 },
+      { state: 'egg' as const, duration: 2 }
+    ]
+    for (const shape of ['grok-build', 'grok'] as const) {
+      const lecteur = await ouvreCycle({ ...REGLAGES, shape }, blocs, TAILLE)
+      try {
+        const repos = await lecteur.rendre(0.5)
+        expect(yeuxDe(repos), `${shape} idle`).toHaveLength(0)
+        expect(corpsDe(repos).length, `${shape} idle`).toBeGreaterThan(20)
+
+        const oeuf = await lecteur.rendre(3)
+        expect(yeuxDe(oeuf), `${shape} egg`).toHaveLength(2)
+      } finally {
+        lecteur.ferme()
+      }
+    }
+  })
 })

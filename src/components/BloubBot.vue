@@ -585,6 +585,10 @@ function dotAttrs(dot: BotFrame['dots'][number]) {
       </g>
     </g>
 
+    <g v-if="frame.bodyMix" :opacity="frame.bodyMix.alpha">
+      <path :d="frame.bodyMix.path" :fill="ink" />
+    </g>
+
     <g v-if="!frame.dotsBehind">
       <component
         :is="dot.d ? 'path' : 'circle'"

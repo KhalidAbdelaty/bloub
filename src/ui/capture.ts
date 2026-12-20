@@ -13,7 +13,17 @@
 import { createApp, h, nextTick, ref } from 'vue'
 import BloubBot from '@/components/BloubBot.vue'
 import type { Block } from '@/bot/cycles'
-import { gifAnime, gifIndexe, indexe, nouvellePalette, recense, svgAnime } from './anime'
+import { markCssFrames } from '@/bot/marks'
+import { SHAPE_BY_ID } from '@/bot/skins'
+import {
+  gifAnime,
+  gifIndexe,
+  indexe,
+  nouvellePalette,
+  recense,
+  svgAnime,
+  svgAnimeCorps
+} from './anime'
 import { arrete, DEMI_ECRAN, sansCommentaires, viewBoxExport } from './export'
 
 /**
@@ -399,12 +409,19 @@ export async function versSvgAnime(
   nombre: number,
   pas: number
 ): Promise<Blob> {
+  const duree = +((nombre - 1) * pas).toFixed(3)
+  const mark = SHAPE_BY_ID.get(reglages.shape)?.mark
+  if (mark) {
+    const [base] = await sequenceDuBot(reglages, taille, 1, pas, (svg) => svgAutonome(svg, taille))
+    const markup = svgAnimeCorps(base!, markCssFrames(mark.motion, nombre, pas), duree)
+    return new Blob([markup], { type: 'image/svg+xml' })
+  }
   let base = ''
   const matrices = await sequenceDuBot(reglages, taille, nombre, pas, (svg, i) => {
     if (i === 0) base = svgAutonome(svg, taille)
     return matricesDesYeux(svg)
   })
-  const markup = svgAnime(base, matrices, +((nombre - 1) * pas).toFixed(3))
+  const markup = svgAnime(base, matrices, duree)
   return new Blob([markup], { type: 'image/svg+xml' })
 }
 

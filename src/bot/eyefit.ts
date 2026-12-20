@@ -413,17 +413,17 @@ const clef = (state: StateId, expr: string | null) => `${state}|${expr ?? ''}`
  */
 function batir(): Map<number[], Map<string, { x: number; y: number }>> {
   return new Map(
-  SHAPES.map((forme) => {
-    const par = new Map<string, { x: number; y: number }>()
-    for (const def of STATES) {
-      if (!def.baseBody) continue
-      const expressions = def.baseFace ? [null, ...EXPRESSIONS] : [null]
-      for (const expr of expressions) {
-        par.set(clef(def.id, expr?.id ?? null), decalagePour(def, forme.radii, expr))
+    SHAPES.filter((forme) => !forme.mark).map((forme) => {
+      const par = new Map<string, { x: number; y: number }>()
+      for (const def of STATES) {
+        if (!def.baseBody) continue
+        const expressions = def.baseFace ? [null, ...EXPRESSIONS] : [null]
+        for (const expr of expressions) {
+          par.set(clef(def.id, expr?.id ?? null), decalagePour(def, forme.radii, expr))
+        }
       }
-    }
-    return [forme.radii, par]
-  })
+      return [forme.radii, par]
+    })
   )
 }
 
