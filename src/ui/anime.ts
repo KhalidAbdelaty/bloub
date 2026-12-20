@@ -75,6 +75,29 @@ export function svgAnime(base: string, matrices: string[][], duree: number): str
   return base.replace(mask[0], maskAnime).replace('</svg>', `${style}</svg>`)
 }
 
+/**
+ * Variante d'animation SVG pour les symboles sans yeux (Grok Build, Grok) :
+ * anime le groupe du corps par une transformation CSS douce en aller-retour.
+ */
+export function svgAnimeCorps(base: string, transforms: string[], duree: number): string {
+  if (transforms.length < 2) throw new Error('il faut au moins deux images cles')
+
+  const pas = 100 / (transforms.length - 1)
+  const etapes = transforms
+    .map((tr, i) => `${+(i * pas).toFixed(3)}%{transform:${tr}}`)
+    .join('')
+  const style =
+    '<style>' +
+    `.corps{transform-box:view-box;transform-origin:0 0;` +
+    `animation-duration:${duree}s;animation-iteration-count:infinite;` +
+    `animation-timing-function:linear;animation-direction:alternate;animation-name:corps}` +
+    `@keyframes corps{${etapes}}</style>`
+
+  const marque = base.replace(/<g opacity="1">/, '<g class="corps" opacity="1">')
+  if (marque === base) throw new Error('corps introuvable')
+  return marque.replace('</svg>', `${style}</svg>`)
+}
+
 /* ------------------------------------------------------------------- gif */
 
 /**

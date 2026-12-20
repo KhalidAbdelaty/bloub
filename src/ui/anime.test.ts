@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { gifAnime, svgAnime } from './anime'
+import { gifAnime, svgAnime, svgAnimeCorps } from './anime'
 
 /** SVG minimal ayant la structure de celui de BloubBot : corps + deux yeux. */
 const BASE =
@@ -75,6 +75,24 @@ describe('svg anime', () => {
     expect(() => svgAnime('<svg></svg>', MATRICES, 3)).toThrow()
     // autant de matrices par image cle que d'yeux dans le masque
     expect(() => svgAnime(BASE, [['matrix(1,0,0,1,0,0)'], ['matrix(1,0,0,1,1,0)']], 3)).toThrow()
+  })
+
+  it('anime le corps d un symbole sans yeux', () => {
+    const sansYeux =
+      '<svg xmlns="http://www.w3.org/2000/svg" viewBox="-125 -125 250 250">' +
+      '<defs><mask id="m" maskUnits="userSpaceOnUse"><path d="M0 0L10 0L10 10Z" fill="#fff"/></mask></defs>' +
+      '<g opacity="1"><path d="M0 0L10 0L10 10Z" fill="#f9f9f9"/>' +
+      '<g mask="url(#m)"><rect x="-125" y="-125" width="250" height="250" fill="#0a0a0c"/></g></g>' +
+      '</svg>'
+    const res = svgAnimeCorps(
+      sansYeux,
+      ['translate(0px,0px) rotate(0deg) scale(1)', 'translate(1px,-1px) rotate(3deg) scale(1.02)'],
+      3
+    )
+    expect(res).toContain('<g class="corps" opacity="1">')
+    expect(res).toContain('@keyframes corps{0%{transform:translate(0px,0px) rotate(0deg) scale(1)}')
+    expect(res).toContain('animation-direction:alternate')
+    expect(() => svgAnimeCorps(sansYeux, ['scale(1)'], 3)).toThrow()
   })
 })
 

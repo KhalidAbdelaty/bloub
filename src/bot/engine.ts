@@ -2,6 +2,7 @@ import { arcRender, type ArcRender, type DotRender } from './decor'
 import { blendExpression, type BotExpression } from './expressions'
 import { decalageDesYeux } from './eyefit'
 import { blinkScale, eyePoses, liveliness } from './face'
+import { markPath } from './marks'
 import { clamp, easings, lerp, r2 } from './math'
 import {
   blend,
@@ -12,6 +13,7 @@ import {
   type Point,
   type Silhouette
 } from './shape'
+import { markForRadii } from './skins'
 import { STATE_BY_ID, type Pose, type StateDef, type StateId } from './states'
 
 export interface RenderedEye {
@@ -23,6 +25,11 @@ export interface RenderedEye {
 export interface BotFrame {
   bodyPath: string
   bodyAlpha: number
+  /**
+   * Calque secondaire pendant un fondu croise avec un symbole vectoriel
+   * (Grok Build, Grok) qui ne se morphe pas point a point avec un profil radial.
+   */
+  bodyMix: { path: string; alpha: number } | null
   eyes: RenderedEye[]
   dots: DotRender[]
   /** true = les points passent derriere le corps (particules de l'eclatement) */
@@ -266,16 +273,35 @@ export class BotEngine {
     return lerpLook(this.lookPrev, this.look, easings.easeOutQuint(clamp(k)))
   }
 
+  private shapeProgress(now: number): number {
+    if (!this.shape || !this.shapePrev) return 1
+    const k = (now - this.shapeAt) / BotEngine.SHAPE_MORPH
+    return k >= 1 ? 1 : easings.easeOutQuint(clamp(k))
+  }
+
+  /** Part de visage (0 sur un symbole sans yeux, 1 sur une forme a visage). */
+  private faceWeight(now: number): number {
+    const to = markForRadii(this.shape) ? 0 : 1
+    const shapeT = this.shapeProgress(now)
+    if (shapeT >= 1) return to
+    const from = markForRadii(this.shapePrev) ? 0 : 1
+    return lerp(from, to, shapeT)
+  }
+
   private posed(
     def: StateDef,
     t: number,
     shape: number[] | null,
-    expr: BotExpression | null
+    expr: BotExpression | null,
+    faceWeight = 1
   ): Pose {
     let pose = def.pose(t)
     if (def.baseBody && shape) {
       // on garde la pose (rotation, decalage, squash) et on n'echange que le profil
       pose = { ...pose, sil: { ...pose.sil, radii: shape } }
+    }
+    if (def.baseBody && faceWeight < 1) {
+      pose = { ...pose, eyeAlpha: pose.eyeAlpha * faceWeight }
     }
     if (def.baseFace && expr) {
       pose = { ...pose, gaze: expr.gaze, split: expr.split, eyes: expr.eyes }
@@ -365,12 +391,13 @@ export class BotEngine {
   private origine(
     now: number,
     shape: number[] | null,
-    expr: BotExpression | null
+    expr: BotExpression | null,
+    faceWeight: number
   ): Pose | null {
     if (this.departFige) return this.departFige
     if (!this.prev) return null
     const prevDef = STATE_BY_ID.get(this.prev)!
-    return this.posed(prevDef, Math.max(0, now - this.tPrev), shape, expr)
+    return this.posed(prevDef, Math.max(0, now - this.tPrev), shape, expr, faceWeight)
   }
 
   /**
@@ -382,10 +409,11 @@ export class BotEngine {
     const def = STATE_BY_ID.get(this.cur)!
     const shape = this.shapeAtTime(now)
     const expr = this.exprAtTime(now)
-    const pose = this.posed(def, Math.max(0, now - this.tCur), shape, expr)
+    const fw = this.faceWeight(now)
+    const pose = this.posed(def, Math.max(0, now - this.tCur), shape, expr, fw)
     const since = now - this.tCur
     if (since >= def.morph) return pose
-    const origine = this.origine(now, shape, expr)
+    const origine = this.origine(now, shape, expr, fw)
     if (!origine) return pose
     return blendPose(origine, pose, easings.easeOutQuint(clamp(since / def.morph)))
   }
@@ -426,7 +454,9 @@ export class BotEngine {
     const def = STATE_BY_ID.get(this.cur)!
     const shape = this.shapeAtTime(now)
     const expr = this.exprAtTime(now)
-    let pose = this.posed(def, Math.max(0, now - this.tCur), shape, expr)
+    const shapeT = this.shapeProgress(now)
+    const fw = this.faceWeight(now)
+    let pose = this.posed(def, Math.max(0, now - this.tCur), shape, expr, fw)
     let decalage = this.decalageAtTime(now, this.cur)
 
     // --- transition -------------------------------------------------------
@@ -435,7 +465,8 @@ export class BotEngine {
     // l'ignorer une fois le fondu passe, et l'oublier rendrait le moteur non
     // rejouable — relire une date d'avant la fin du fondu ne le retrouverait
     // plus. C'est l'optimisation qui parait innocente et qui casse tout.
-    const origine = since < def.morph ? this.origine(now, shape, expr) : null
+    const origine = since < def.morph ? this.origine(now, shape, expr, fw) : null
+    let stateRatio = 1
     if (origine) {
       // Ease-out exponentiel : c'est la courbe mesuree sur la video. Le corps
       // n'a pas d'overshoot (seuls la pastille et l'ouverture des yeux en ont).
@@ -443,6 +474,7 @@ export class BotEngine {
       // donnerait un ratio negatif, que l'ease-out extrapole — la silhouette
       // part alors trente fois trop loin.
       const ratio = easings.easeOutQuint(clamp(since / def.morph))
+      stateRatio = ratio
       pose = blendPose(origine, pose, ratio)
       // Le decalage des yeux suit la MEME courbe que la silhouette qui le motive. Il vient
       // de l'etat quitte, que `setState` renseigne toujours en meme temps que l'origine —
@@ -489,7 +521,63 @@ export class BotEngine {
       cy: pose.sil.cy + offY,
       sy: pose.sil.sy * life.breath
     }
-    const bodyPath = closedPath(toPoints(sil, R, this.pts))
+    const scaled = (factor: number): Silhouette => ({
+      ...sil,
+      sx: sil.sx * factor,
+      sy: sil.sy * factor
+    })
+
+    const toMark = markForRadii(this.shape)
+    const fromMark = this.shapePrev && shapeT < 1 ? markForRadii(this.shapePrev) : null
+    const curBase = def.baseBody
+    const prevBase = this.prev ? STATE_BY_ID.get(this.prev)!.baseBody : curBase
+
+    let bodyPath: string
+    let bodyAlpha = pose.bodyAlpha
+    let bodyMix: { path: string; alpha: number } | null = null
+
+    if ((!toMark && !fromMark) || (!curBase && (!origine || !prevBase))) {
+      // Aucun symbole en jeu (ou transition entre deux etats mesures) : chemin radial pur.
+      bodyPath = closedPath(toPoints(sil, R, this.pts))
+    } else if (curBase && (!origine || prevBase)) {
+      // Etat(s) `baseBody` : rendu du symbole, ou fondu croise pendant un morph de forme.
+      if (shapeT >= 1) {
+        bodyPath = markPath(toMark!, sil, R, now)
+      } else if (fromMark && toMark) {
+        bodyPath = markPath(fromMark, scaled(1 - 0.08 * shapeT), R, now)
+        bodyAlpha = pose.bodyAlpha * (1 - shapeT)
+        bodyMix = {
+          path: markPath(toMark, scaled(0.92 + 0.08 * shapeT), R, now),
+          alpha: pose.bodyAlpha * shapeT
+        }
+      } else if (toMark) {
+        bodyPath = closedPath(toPoints(sil, R, this.pts))
+        bodyAlpha = pose.bodyAlpha * (1 - shapeT)
+        bodyMix = {
+          path: markPath(toMark, scaled(0.92 + 0.08 * shapeT), R, now),
+          alpha: pose.bodyAlpha * shapeT
+        }
+      } else {
+        bodyPath = closedPath(toPoints(sil, R, this.pts))
+        bodyAlpha = pose.bodyAlpha * shapeT
+        bodyMix = {
+          path: markPath(fromMark!, scaled(1 - 0.08 * shapeT), R, now),
+          alpha: pose.bodyAlpha * (1 - shapeT)
+        }
+      }
+    } else {
+      // Transition entre un etat `baseBody` (symbole) et un etat mesure (silhouette video).
+      const activeMark = toMark ?? fromMark
+      const markWeight = curBase ? stateRatio : 1 - stateRatio
+      bodyPath = closedPath(toPoints(sil, R, this.pts))
+      if (activeMark) {
+        bodyAlpha = pose.bodyAlpha * (1 - markWeight)
+        bodyMix = {
+          path: markPath(activeMark, scaled(0.92 + 0.08 * markWeight), R, now),
+          alpha: pose.bodyAlpha * markWeight
+        }
+      }
+    }
 
     // --- yeux -------------------------------------------------------------
     // Les yeux vivent sur une sphere de rayon 1 ; des que la silhouette n'est
@@ -541,7 +629,8 @@ export class BotEngine {
 
     return {
       bodyPath,
-      bodyAlpha: pose.bodyAlpha,
+      bodyAlpha,
+      bodyMix,
       eyes,
       dots,
       dotsBehind: pose.dotsBehind,

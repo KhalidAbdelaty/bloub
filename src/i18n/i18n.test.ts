@@ -75,9 +75,11 @@ describe('completude des dictionnaires', () => {
   it('traduit vraiment les libelles des catalogues, sans les recopier du francais', () => {
     // Les noms de marque et les gabarits purs (« {state}, {duration} ») sont
     // identiques d'une langue a l'autre, c'est normal — on ne regarde donc que
-    // les catalogues, ou chaque entree est un vrai mot a traduire.
+    // les catalogues, ou chaque entree (hors marques) est un vrai mot a traduire.
+    const marques = new Set(['grok-build', 'grok'])
     for (const famille of ['states', 'shapes', 'colors', 'expressions'] as const) {
       for (const [cle, valeur] of feuilles(fr[famille])) {
+        if (famille === 'shapes' && marques.has(cle)) continue
         expect(feuilles(zh[famille]).find(([k]) => k === cle)![1], `zh ${famille}.${cle}`).not.toBe(
           valeur
         )

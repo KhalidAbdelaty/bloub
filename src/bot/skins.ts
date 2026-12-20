@@ -1,3 +1,4 @@
+import { GROK_BUILD_MARK, GROK_MARK, type VectorMark } from './marks'
 import { PROFILE_SAMPLES } from './profiles'
 import {
   hullOfCircles,
@@ -33,10 +34,18 @@ export type ShapeId =
   | 'hexagone'
   | 'nuage'
   | 'goutte'
+  | 'grok-build'
+  | 'grok'
 
 export interface BotShape {
   id: ShapeId
   radii: number[]
+  /**
+   * Symbole vectoriel pur (logo sans yeux) qui remplace le profil radial sur
+   * les etats `baseBody`. Le tableau `radii` reste renseigne pour le morph
+   * sortant et le placement de la pastille de notification (`radiusAtAngle`).
+   */
+  mark?: VectorMark
 }
 
 /** Ramene le rayon maximal a `max` pour que toutes les formes pesent pareil a l'oeil. */
@@ -88,13 +97,25 @@ export const SHAPES: BotShape[] = [
   // 0deg : sommets a gauche et a droite, donc aretes du haut et du bas plates
   { id: 'hexagone', radii: regularPolygonProfile(6, 1.04, 0.26, 0) },
   { id: 'nuage', radii: cloud },
-  { id: 'goutte', radii: droplet }
+  { id: 'goutte', radii: droplet },
+  // -90deg : sommets en haut et en bas, flancs verticaux, comme le cube Grok Build
+  { id: 'grok-build', radii: regularPolygonProfile(6, 1.04, 0.06, -90), mark: GROK_BUILD_MARK },
+  { id: 'grok', radii: new Array(PROFILE_SAMPLES).fill(1), mark: GROK_MARK }
 ]
 
 // Map indexee par `string` et non par `ShapeId` : les appelants interrogent avec
 // une valeur relue du localStorage ou d'une prop, donc non validee.
 export const SHAPE_BY_ID = new Map<string, BotShape>(SHAPES.map((s) => [s.id, s]))
 export const DEFAULT_SHAPE = 'cercle'
+
+// Clef par reference du tableau `radii`, meme convention que `eyefit.ts` et `BotEngine`.
+const MARK_BY_RADII = new Map<number[], VectorMark>(
+  SHAPES.flatMap((s) => (s.mark ? [[s.radii, s.mark] as const] : []))
+)
+
+export function markForRadii(radii: number[] | null): VectorMark | null {
+  return radii ? (MARK_BY_RADII.get(radii) ?? null) : null
+}
 
 export type ColorId =
   | 'encre'

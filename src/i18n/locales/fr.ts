@@ -44,6 +44,7 @@ export default {
     animations: 'Animation',
     shape: 'Forme',
     expression: 'Expression',
+    expressionHint: 'Les expressions s\u2019appliquent aux formes à visage.',
     color: 'Couleur'
   },
 
@@ -165,7 +166,9 @@ export default {
     triangle: 'Triangle',
     hexagone: 'Hexagone',
     nuage: 'Nuage',
-    goutte: 'Goutte'
+    goutte: 'Goutte',
+    'grok-build': 'Grok Build',
+    grok: 'Grok'
   },
 
   colors: {

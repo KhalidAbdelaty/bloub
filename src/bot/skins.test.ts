@@ -124,13 +124,17 @@ const CORPS_DE_BASE = STATES.filter((s) => s.baseBody).map((s) => s.id)
 /** Les autres : leur silhouette EST l'animation, relevee sur la video. */
 const SILHOUETTE_MESUREE = STATES.filter((s) => !s.baseBody).map((s) => s.id)
 
+/** Formes a visage : toutes sauf les symboles vectoriels purs (Grok Build, Grok). */
+const FORMES_A_VISAGE = SHAPES.filter((f) => !f.mark)
+const SYMBOLES = SHAPES.filter((f) => f.mark)
+
 describe('formes du personnalisateur', () => {
   // 680 combinaisons x 60 instants x deux contours : le test le plus lourd du depot, et le
   // seul qui prouve ce que l'oeil voit.
   it("aucune forme ne laisse un oeil sortir de la silhouette", () => {
     const fautifs: string[] = []
     for (const state of CORPS_DE_BASE) {
-      for (const forme of SHAPES) {
+      for (const forme of FORMES_A_VISAGE) {
         for (const expr of [null, ...EXPRESSIONS]) {
           const sortie = debordement(state, forme.radii, expr)
           if (sortie > 0.05) {
@@ -194,7 +198,7 @@ describe('formes du personnalisateur', () => {
    */
   it('la taille des yeux ne depend pas de la forme', () => {
     const tailles = new Set(
-      SHAPES.map((f) =>
+      FORMES_A_VISAGE.map((f) =>
         new BotEngine(R, 'idle', f.radii, null)
           .sample(1)
           .eyes.map((y) => y.d)
@@ -287,7 +291,7 @@ describe('formes du personnalisateur', () => {
      */
     expect(morphsDExpression(cercle).n, 'cercle : morphs d expression').toBe(0)
 
-    for (const forme of SHAPES) {
+    for (const forme of FORMES_A_VISAGE) {
       // Au repos, la seule chose qui bouge est la derive du regard. Une correction qui la
       // suivrait ferait trembler les yeux en permanence : c'est le defaut le plus visible
       // de tous, et le premier qu'on a eu.
@@ -321,5 +325,102 @@ describe('formes du personnalisateur', () => {
     const t = performance.now()
     POUR_TESTS.batir()
     expect(performance.now() - t).toBeLessThan(200)
+  })
+})
+
+describe('symboles vectoriels (Grok Build et Grok)', () => {
+  /** Extrait les coordonnees numeriques d'un path SVG `M/L/C/Z`. */
+  function coords(d: string): number[] {
+    return d.match(/-?\d+\.?\d*/g)?.map(Number) ?? []
+  }
+
+  /** Extrait les sommets de chacun des sous-chemins (`M ... Z`). */
+  function sousChemins(d: string): Array<Array<{ x: number; y: number }>> {
+    return d
+      .split('Z')
+      .filter((s) => s.trim().length > 0)
+      .map((part) => {
+        const pts: Array<{ x: number; y: number }> = []
+        for (const m of part.matchAll(/([MLC])([^MLCZ]+)/g)) {
+          const n = m[2]!.match(/-?\d+\.?\d*/g)?.map(Number) ?? []
+          if (m[1] === 'C' && n.length >= 6) pts.push({ x: n[4]!, y: n[5]! })
+          else if (n.length >= 2) pts.push({ x: n[0]!, y: n[1]! })
+        }
+        return pts
+      })
+  }
+
+  it('rendent sans yeux sur les etats baseBody et restent dans le viewBox', () => {
+    expect(SYMBOLES.map((s) => s.id)).toEqual(['grok-build', 'grok'])
+    for (const forme of SYMBOLES) {
+      for (const state of CORPS_DE_BASE) {
+        const e = new BotEngine(R, state, forme.radii, null)
+        for (const t of [0.5, 1, 2.0, 2.5, 4.2, 7.5]) {
+          const f = e.sample(t)
+          expect(f.eyes, `${forme.id}/${state}@${t}`).toHaveLength(0)
+          expect(f.bodyMix, `${forme.id}/${state}@${t}`).toBeNull()
+          const nums = coords(f.bodyPath)
+          expect(nums.length, `${forme.id}/${state}`).toBeGreaterThan(20)
+          for (const v of nums) expect(Math.abs(v)).toBeLessThan(158)
+        }
+      }
+    }
+  })
+
+  it('s animent de facon continue dans le temps et restent purs a la relecture', () => {
+    for (const forme of SYMBOLES) {
+      const e = new BotEngine(R, 'idle', forme.radii, null)
+      const paths = [0.5, 1.9, 2.3, 3.8, 5.1].map((t) => e.sample(t).bodyPath)
+      expect(new Set(paths).size, forme.id).toBe(paths.length)
+      // Relire une date passee redonne exactement le meme chemin
+      const ref = e.sample(2.05).bodyPath
+      e.sample(9)
+      expect(e.sample(2.05).bodyPath).toBe(ref)
+    }
+  })
+
+  it('gardent le curseur interieur strictement dans l hexagone du cube Grok Build', () => {
+    const cube = SHAPE_BY_ID.get('grok-build')!
+    const e = new BotEngine(R, 'idle', cube.radii, null)
+    for (let i = 0; i < 180; i++) {
+      const t = i / 10
+      const [hex, curseur] = sousChemins(e.sample(t).bodyPath)
+      expect(hex!.length).toBeGreaterThan(5)
+      expect(curseur!.length).toBeGreaterThan(4)
+      for (const p of curseur!) {
+        expect(dedans(hex!, p.x, p.y), `t=${t.toFixed(1)} (${p.x},${p.y})`).toBe(true)
+      }
+    }
+  })
+
+  it('fondent proprement en morph de forme et de transition d etat sans perdre la purete', () => {
+    const cercle = SHAPE_BY_ID.get('cercle')!.radii
+    const cube = SHAPE_BY_ID.get('grok-build')!.radii
+    const grok = SHAPE_BY_ID.get('grok')!.radii
+
+    const e = new BotEngine(R, 'idle', cercle, null)
+    e.setShape(cube, 1)
+    const milieu = e.sample(1.1)
+    expect(milieu.bodyMix).not.toBeNull()
+    expect(milieu.bodyAlpha).toBeGreaterThan(0)
+    expect(milieu.bodyAlpha).toBeLessThan(1)
+    expect(milieu.bodyMix!.alpha).toBeGreaterThan(0)
+    expect(milieu.bodyMix!.alpha).toBeLessThan(1)
+    e.sample(3)
+    expect(e.sample(1.1)).toEqual(milieu)
+
+    // Transition entre deux symboles (Grok Build -> Grok)
+    e.setShape(grok, 3)
+    const entreDeux = e.sample(3.1)
+    expect(entreDeux.bodyMix).not.toBeNull()
+    expect(e.sample(4).bodyMix).toBeNull()
+
+    // Transition vers un etat a silhouette mesuree (idle -> egg)
+    e.setState('egg', 5)
+    const versOeuf = e.sample(5.1)
+    expect(versOeuf.bodyMix).not.toBeNull()
+    const oeufFini = e.sample(6)
+    expect(oeufFini.bodyMix).toBeNull()
+    expect(oeufFini.eyes).toHaveLength(2)
   })
 })

@@ -27,6 +27,7 @@ const en: typeof fr = {
     animations: 'Animation',
     shape: 'Shape',
     expression: 'Expression',
+    expressionHint: 'Expressions apply to face shapes.',
     color: 'Colour'
   },
 
@@ -140,7 +141,9 @@ const en: typeof fr = {
     triangle: 'Triangle',
     hexagone: 'Hexagon',
     nuage: 'Cloud',
-    goutte: 'Droplet'
+    goutte: 'Droplet',
+    'grok-build': 'Grok Build',
+    grok: 'Grok'
   },
 
   colors: {
